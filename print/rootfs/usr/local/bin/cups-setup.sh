@@ -49,6 +49,17 @@ if [ -n "${CUPS_PDF_PPD}" ]; then
   PATCHED_PPD=/etc/cups/family-printer.ppd
   cp "${CUPS_PDF_PPD}" "${PATCHED_PPD}"
   grep -qi '^\*cupsManualCopies:' "${PATCHED_PPD}" || echo '*cupsManualCopies: True' >> "${PATCHED_PPD}"
+  # cups-pdf declares zero margins on every size, so IPP clients only offer
+  # ".Borderless" variants and no plain A4 to fall back on. Copy the physical
+  # printer's printable area for every size it also defines.
+  awk '
+    NR == FNR {
+      if ($1 == "*ImageableArea") { n = $2; sub(/[\/:].*/, "", n); v = $0; sub(/^[^"]*/, "", v); area[n] = v }
+      next
+    }
+    $1 == "*ImageableArea" { n = $2; sub(/[\/:].*/, "", n); if (n in area) sub(/"[^"]*"[[:space:]]*$/, area[n]) }
+    { print }
+  ' "${PPD}" "${PATCHED_PPD}" > "${PATCHED_PPD}.tmp" && mv "${PATCHED_PPD}.tmp" "${PATCHED_PPD}"
   CUPS_PDF_PPD="${PATCHED_PPD}"
 fi
 retry lpadmin -p family-printer -E \
